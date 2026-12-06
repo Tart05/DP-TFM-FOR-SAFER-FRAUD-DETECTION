@@ -1,0 +1,5 @@
+* Before making architectural or code edits, read `docs/DP-TFM-FOR-SAFER-FRAUD-DETECTION.pdf`, `config.yaml`, and `requirements.txt`.
+* On Windows, keep `num_workers: 0` in data loaders and preserve pinned dependencies (`numpy<2.0.0`, `torch<2.6.0`).
+* Use `LayerNorm` and `dropout: 0.0` (never `BatchNorm`) so neural modules remain compatible with DP-SGD / Opacus.
+* Group transactions by customer chronologically (`temporal_split: true`) and fit all scalers and encoders strictly on the training split to prevent data leakage.
+* Track PR-AUC as the primary utility metric alongside Rényi Differential Privacy budget ($\epsilon \le 1.0, \delta < 10^{-5}$), empirical membership inference attack (MIA) success ($\le 52\%$), temporal Wasserstein distance, and subgroup false discovery rate (FDR) variance ($\le 5\%$).

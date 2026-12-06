@@ -1,0 +1,114 @@
+# ==============================================================================
+# DP-TFM: Differentially Private Temporal Flow Matching Configuration
+# Target runtime: Python 3.11 | PyTorch | Opacus | Scikit-learn
+# ==============================================================================
+
+project:
+  name: "DP-TFM-Fraud-Detection"
+  seed: 42
+  device: "auto"  # "auto", "cpu", or "cuda"
+  output_dir: "outputs"
+
+data:
+  raw_dir: "data/raw"
+  processed_dir: "data/processed"
+  dataset_name: "sparkov"
+  train_file: "fraudTrain.csv"
+  test_file: "fraudTest.csv"
+  timestamp_col: "unix_time"
+  datetime_col: "trans_date_trans_time"
+  label_col: "is_fraud"
+  entity_col: "cc_num"
+  trans_id_col: "trans_num"
+  sequence_length: 32
+  stride: 8
+  min_sequence_length: 2
+  pad_short_sequences: true
+  temporal_split: true  # Enforce chronological split to avoid future leakage
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+  scaler: "robust"  # "robust" or "standard"; fit on train split only
+  velocity_windows_seconds:
+    - 3600    # 1 hour
+    - 86400   # 24 hours
+  categorical_cols:
+    - "category"
+    - "merchant"
+    - "state"
+    - "job"
+  demographic_cols:
+    - "gender"
+    - "dob"
+    - "zip"
+    - "city_pop"
+  sample_mode: false
+  max_train_rows: null
+  max_test_rows: null
+  max_cards: null
+  sample_train_rows: 50000
+  sample_test_rows: 20000
+  sample_cards: 50
+
+model:
+  architecture: "temporal_flow_matching"
+  hidden_dim: 128
+  latent_dim: 64
+  cat_embed_dim: 16
+  ae_num_layers: 2
+  num_layers: 4
+  num_heads: 4
+  time_embed_dim: 32
+  normalization: "layer_norm"  # Opacus-compatible (avoid BatchNorm)
+  dropout: 0.0  # Keep 0.0 or ensure Opacus-safe behavior during DP-SGD
+  conditioning: "class_conditional"
+  num_typologies: 5
+  cfg_dropout_prob: 0.10
+  cfg_guidance_scale: 2.0
+  sigma_min: 1.0e-4
+  ode_solver: "euler"  # "euler", "midpoint", or "rk4"
+  ode_steps: 50
+
+privacy:
+  enabled: true
+  accountant: "rdp"  # "rdp" (Renyi DP) or "prv"
+  target_epsilon: 1.0
+  target_delta: 5.0e-6  # Strictly < 1e-5
+  ae_epsilon_fraction: 0.25  # Fraction of total DP budget allocated to AE if DP-AE enabled
+  dp_autoencoder: true
+  max_grad_norm: 1.0
+  noise_multiplier: null  # Auto-calibrated from target_epsilon when null
+  poisson_sampling: true
+  secure_mode: false  # Set true for cryptographically secure DP noise RNG
+
+training:
+  ae_epochs: 10
+  epochs: 50
+  batch_size: 256
+  learning_rate: 1.0e-3
+  weight_decay: 1.0e-4
+  optimizer: "adamw"
+  val_interval: 5
+  checkpoint_interval: 10
+  num_workers: 0  # Safe default on Windows with PyTorch + Opacus
+
+evaluation:
+  baseline_classifiers:
+    - "logistic_regression"
+    - "random_forest"
+    - "hist_gradient_boosting"
+  evaluation_regimes:
+    - "real_only"
+    - "synthetic_only"
+    - "real_plus_synthetic"
+  synthetic_to_real_ratio: 1.0
+  metrics:
+    - "pr_auc"
+    - "roc_auc"
+    - "f1"
+    - "precision_at_recall"
+  target_recall: 0.80
+
+dashboard:
+  title: "DP-TFM Fraud Detection Research Dashboard"
+  port: 8501
