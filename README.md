@@ -58,6 +58,22 @@ DP-TFM-Fraud-Detection/
 └── requirements.txt    # Initial Python 3.11 dependencies
 ```
 
+## Dataset (Kaggle Sparkov Fraud Detection)
+
+The pipeline trains on `fraudTrain.csv` and tests on `fraudTest.csv` from
+[kartik2112/fraud-detection](https://www.kaggle.com/datasets/kartik2112/fraud-detection)
+(1,296,675 train / 555,719 test transactions, 983 cards). Both files are gitignored, so place them in `data/raw/`:
+
+- `data/raw/fraudTrain.csv` — training source, partitioned chronologically into train/val (70:15 ratio)
+- `data/raw/fraudTest.csv` — held-out test source; must start strictly after the validation split or the
+  leakage guard in `split_chronologically` aborts the run (the Kaggle split already satisfies this:
+train ends 2013-06-21 12:13:37, test starts 2013-06-21 12:14:25)
+
+```powershell
+pip install kaggle
+kaggle datasets download -d kartik2112/fraud-detection -p data/raw --unzip
+```
+
 ## Local Setup (Python 3.11)
 
 Create and activate a Python 3.11 virtual environment, then install dependencies:

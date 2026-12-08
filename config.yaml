@@ -80,10 +80,16 @@ privacy:
   noise_multiplier: null  # Auto-calibrated from target_epsilon when null
   poisson_sampling: true
   secure_mode: false  # Set true for cryptographically secure DP noise RNG
+  # "hooks" materializes per-sample gradients (batch x params of RAM); "ghost" is
+  # memory-flat but needs losses routed through Opacus' DPCriterion, which these
+  # custom AE/FM losses are not, so "hooks" is the supported mode here.
+  grad_sample_mode: "hooks"
 
 training:
-  ae_epochs: 10
-  epochs: 50
+  # Budgeted for a full-dataset CPU run (131k train windows): ~12 min per AE epoch
+  # and ~18 min per flow-matching epoch at batch_size 256 on this machine.
+  ae_epochs: 2
+  epochs: 2
   batch_size: 256
   learning_rate: 1.0e-3
   weight_decay: 1.0e-4

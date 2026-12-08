@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import time
 from pathlib import Path
@@ -110,6 +111,25 @@ def _unwrap_module(module: nn.Module) -> nn.Module:
     return module._module if hasattr(module, "_module") else module
 
 
+def _release_grad_sample_buffers(*modules: nn.Module) -> None:
+    """Drop Opacus per-sample gradient buffers and free memory between DP stages.
+
+    With `grad_sample_mode="hooks"` Opacus stores a `_current_grad_sample` tensor on
+    every parameter (batch_size x num_params). Those buffers outlive the stage and
+    would otherwise sit next to the next stage's buffers, which is what exhausts RAM
+    when the autoencoder hands over to flow matching on the full dataset.
+    """
+    for module in modules:
+        for param in module.parameters():
+            if hasattr(param, "_current_grad_sample"):
+                param._current_grad_sample = None
+        if hasattr(module, "_module"):
+            for param in module._module.parameters():
+                if hasattr(param, "_current_grad_sample"):
+                    param._current_grad_sample = None
+    gc.collect()
+
+
 def train_autoencoder(
     ae_model: LatentAutoencoder,
     train_loader: DataLoader,
@@ -126,6 +146,7 @@ def train_autoencoder(
     accountant: str = "rdp",
     poisson_sampling: bool = True,
     secure_mode: bool = False,
+    grad_sample_mode: str = "hooks",
 ) -> tuple[LatentAutoencoder, dict[str, list[float]], PrivacyEngine | None]:
     """Train `LatentAutoencoder` with optional Opacus DP-SGD."""
     dev = torch.device(device)
@@ -152,6 +173,7 @@ def train_autoencoder(
             accountant=accountant,
             poisson_sampling=poisson_sampling,
             secure_mode=secure_mode,
+            grad_sample_mode=grad_sample_mode,
         )
         print(f"[AE] PrivacyEngine ready in {time.perf_counter() - t_dp:.1f}s.", flush=True)
 
@@ -241,6 +263,7 @@ def train_flow_matching(
     accountant: str = "rdp",
     poisson_sampling: bool = True,
     secure_mode: bool = False,
+    grad_sample_mode: str = "hooks",
 ) -> tuple[TemporalFlowMatcher, dict[str, list[float]], PrivacyEngine | None]:
     """Train `TemporalFlowMatcher` over frozen AE latents under optional Opacus DP-SGD."""
     dev = torch.device(device)
@@ -272,6 +295,7 @@ def train_flow_matching(
             accountant=accountant,
             poisson_sampling=poisson_sampling,
             secure_mode=secure_mode,
+            grad_sample_mode=grad_sample_mode,
         )
         print(f"[FM] PrivacyEngine ready in {time.perf_counter() - t_dp:.1f}s.", flush=True)
 
@@ -459,7 +483,8 @@ def train_dp_tfm_pipeline(
     print(f"[Pipeline] Using device={device}", flush=True)
 
     processed_dir = Path(data_cfg.get("processed_dir", "data/processed"))
-    datasets, _, metadata = load_processed_artifacts(processed_dir)
+    # Training never touches `test.pt`; skipping it saves ~290 MB of resident tensors.
+    datasets, _, metadata = load_processed_artifacts(processed_dir, splits=("train", "val"))
     if "train" not in datasets:
         raise RuntimeError(f"Training dataset 'train.pt' not found in {processed_dir}")
 
@@ -529,6 +554,7 @@ def train_dp_tfm_pipeline(
     accountant = str(priv_cfg.get("accountant", "rdp"))
     poisson = bool(priv_cfg.get("poisson_sampling", True))
     secure_mode = bool(priv_cfg.get("secure_mode", False))
+    grad_sample_mode = str(priv_cfg.get("grad_sample_mode", "hooks"))
 
     tracker = DPPrivacyTracker(
         target_epsilon=total_epsilon,
@@ -552,9 +578,15 @@ def train_dp_tfm_pipeline(
         accountant=accountant,
         poisson_sampling=poisson,
         secure_mode=secure_mode,
+        grad_sample_mode=grad_sample_mode,
     )
     if ae_engine is not None:
         tracker.register_engine("autoencoder", ae_engine)
+
+    # Free the autoencoder's per-sample gradient buffers before the flow stage.
+    _release_grad_sample_buffers(ae_model)
+    if ae_engine is not None:
+        _release_grad_sample_buffers(getattr(ae_engine, "module", ae_model))
 
     flow_matcher, fm_hist, fm_engine = train_flow_matching(
         flow_matcher=flow_matcher,
@@ -573,6 +605,7 @@ def train_dp_tfm_pipeline(
         accountant=accountant,
         poisson_sampling=poisson,
         secure_mode=secure_mode,
+        grad_sample_mode=grad_sample_mode,
     )
     if fm_engine is not None:
         tracker.register_engine("flow_matching", fm_engine)

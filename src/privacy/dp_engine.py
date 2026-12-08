@@ -93,6 +93,9 @@ class DPPrivacyTracker:
         }
 
 
+SUPPORTED_GRAD_SAMPLE_MODES: tuple[str, ...] = ("hooks", "ghost")
+
+
 def attach_privacy_engine(
     module: nn.Module,
     optimizer: torch.optim.Optimizer,
@@ -105,8 +108,19 @@ def attach_privacy_engine(
     accountant: str = "rdp",
     poisson_sampling: bool = True,
     secure_mode: bool = False,
+    grad_sample_mode: str = "hooks",
 ) -> tuple[nn.Module, torch.optim.Optimizer, DataLoader, PrivacyEngine]:
-    """Attach Opacus `PrivacyEngine` with Rényi DP accounting after strict validation."""
+    """Attach Opacus `PrivacyEngine` with Rényi DP accounting after strict validation.
+
+    `grad_sample_mode="ghost"` uses ghost/fast-gradient clipping, which never
+    materializes per-sample gradients and therefore keeps peak RAM independent of
+    the batch size (needed for the full Sparkov window set on CPU-only machines).
+    """
+    if grad_sample_mode not in SUPPORTED_GRAD_SAMPLE_MODES:
+        raise ValueError(
+            f"Unsupported grad_sample_mode '{grad_sample_mode}'; "
+            f"use one of {SUPPORTED_GRAD_SAMPLE_MODES}."
+        )
     validate_dp_compatibility(module)
 
     if os.name == "nt" and getattr(data_loader, "num_workers", 0) != 0:
@@ -130,7 +144,7 @@ def attach_privacy_engine(
             target_delta=float(target_delta),
             max_grad_norm=float(max_grad_norm),
             poisson_sampling=bool(poisson_sampling),
-            grad_sample_mode="hooks",
+            grad_sample_mode=grad_sample_mode,
         )
     else:
         dp_module, dp_optimizer, dp_loader = privacy_engine.make_private(
@@ -140,7 +154,7 @@ def attach_privacy_engine(
             noise_multiplier=float(noise_multiplier),
             max_grad_norm=float(max_grad_norm),
             poisson_sampling=bool(poisson_sampling),
-            grad_sample_mode="hooks",
+            grad_sample_mode=grad_sample_mode,
         )
 
     return dp_module, dp_optimizer, dp_loader, privacy_engine

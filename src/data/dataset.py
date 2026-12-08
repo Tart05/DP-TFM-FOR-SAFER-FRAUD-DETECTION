@@ -120,17 +120,26 @@ def save_processed_artifacts(
 
 def load_processed_artifacts(
     processed_dir: str | Path,
+    splits: tuple[str, ...] = ("train", "val", "test"),
+    mmap: bool = True,
 ) -> tuple[dict[str, SparkovSequenceDataset], SparkovPreprocessor, dict[str, Any]]:
-    """Load persisted sequence datasets, preprocessor, and metadata from `data/processed/`."""
+    """Load persisted sequence datasets, preprocessor, and metadata from `data/processed/`.
+
+    `splits` limits which `.pt` artifacts are read (training only needs train/val),
+    and `mmap` memory-maps the tensor storages instead of copying them into the heap,
+    which keeps peak RAM low when the full Sparkov window set is loaded.
+    """
     in_dir = Path(processed_dir)
     if not in_dir.exists():
         raise FileNotFoundError(f"Processed directory not found: {in_dir}")
 
     datasets: dict[str, SparkovSequenceDataset] = {}
-    for split_name in ("train", "val", "test"):
+    for split_name in splits:
         split_path = in_dir / f"{split_name}.pt"
         if split_path.exists():
-            payload = torch.load(split_path, map_location="cpu", weights_only=False)
+            payload = torch.load(
+                split_path, map_location="cpu", weights_only=False, mmap=mmap
+            )
             datasets[split_name] = SparkovSequenceDataset(payload)
 
     with (in_dir / "preprocessor.pkl").open("rb") as handle:
