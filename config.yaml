@@ -66,14 +66,14 @@ model:
   cfg_dropout_prob: 0.10
   cfg_guidance_scale: 2.0
   sigma_min: 1.0e-4
-  ode_solver: "euler"  # "euler", "midpoint", or "rk4"
+  ode_solver: "midpoint"
   ode_steps: 50
 
 privacy:
   enabled: true
   accountant: "rdp"  # "rdp" (Renyi DP) or "prv"
   target_epsilon: 1.0
-  target_delta: 5.0e-6  # Strictly < 1e-5
+  target_delta: 5.0e-6
   ae_epsilon_fraction: 0.25  # Fraction of total DP budget allocated to AE if DP-AE enabled
   dp_autoencoder: true
   max_grad_norm: 1.0
@@ -88,11 +88,11 @@ privacy:
 training:
   # Budgeted for a full-dataset CPU run (131k train windows): ~12 min per AE epoch
   # and ~18 min per flow-matching epoch at batch_size 256 on this machine.
-  ae_epochs: 2
-  epochs: 2
+  ae_epochs: 10
+  epochs: 20
   batch_size: 256
-  learning_rate: 1.0e-3
-  weight_decay: 1.0e-4
+  learning_rate: 0.0005
+  weight_decay: 0.0001
   optimizer: "adamw"
   val_interval: 5
   checkpoint_interval: 10
